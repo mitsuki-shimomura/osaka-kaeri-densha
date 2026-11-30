@@ -1,0 +1,10 @@
+{
+  "name": "大阪からの帰り電車",
+  "short_name": "帰り電車",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f3f5f8",
+  "theme_color": "#0b6bb5"
+}

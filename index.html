@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="ja" class="nojs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>大阪からの帰り電車</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="帰り電車">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#0b6bb5">
+<meta name="robots" content="noindex">
+<style>
+/* 配置の考え方: 1列。上から「条件（行き先・時刻）→ いちばん早く着く1本 → このあとの電車 → 終電」。数字は等幅で縦にそろえる。
+   端末に置く版: 通信しない（外のフォント・外のデータなし）。プログラムが動かないアプリでは .nojs のまま、全電車の一覧だけを見せる */
+:root{
+  --bg:#f3f5f8; --surface:#ffffff; --ink:#16202b; --muted:#5d6a78; --line:#d9dfe6;
+  --accent:#0b6bb5; --accent-ink:#ffffff; --accent-soft:#e3eff9;
+  --shin:#0b6bb5; --kai:#c2620a; --futsu:#5d6a78;
+  --warn:#a35a00; --warn-soft:#fdf1dc; --bad:#b3261e;
+  --body:"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif;
+  --num:"Avenir Next Condensed","Helvetica Neue","Hiragino Sans",sans-serif;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    color-scheme:dark;
+    --bg:#10161d; --surface:#19222c; --ink:#e8edf2; --muted:#98a5b3; --line:#2b3744;
+    --accent:#5fb0ec; --accent-ink:#0b1723; --accent-soft:#1b3348;
+    --shin:#5fb0ec; --kai:#f0a45a; --futsu:#98a5b3;
+    --warn:#f0b866; --warn-soft:#3a2c14; --bad:#ff8a80;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.55;-webkit-text-size-adjust:100%}
+main{max-width:560px;margin:0 auto;padding:20px 16px 40px;display:flex;flex-direction:column;gap:20px}
+h1{font-size:20px;font-weight:700;margin:0}
+h2{font-size:14px;font-weight:700;color:var(--muted);margin:0 0 8px;letter-spacing:.04em}
+.num{font-family:var(--num);font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.nojs .js-only{display:none}
+html:not(.nojs) .nojs-only{display:none}
+.controls{display:flex;flex-direction:column;gap:10px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.seg button,.seg a{flex:1;padding:10px 8px;font:inherit;font-weight:700;border:0;background:transparent;color:var(--muted);cursor:pointer;text-align:center;text-decoration:none}
+.seg a{color:var(--accent)}
+.seg a+a{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.timebar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.timebar .now{font-size:15px;color:var(--muted);margin-right:auto}
+.timebar .now b{color:var(--ink);font-size:22px;font-weight:600;margin-left:6px}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.banner{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:10px 12px;font-size:14px;font-weight:500}
+.pick{background:var(--surface);border:1px solid var(--line);border-left:6px solid var(--accent);border-radius:12px;padding:16px}
+.pick .row1{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.pick .dep{font-size:44px;font-weight:600;line-height:1}
+.pick .in{font-size:14px;color:var(--muted);margin-left:auto}
+.pick .how{margin-top:10px;font-size:16px;font-weight:500}
+.pick .arr{margin-top:6px;font-size:15px;color:var(--muted)}
+.pick .arr b{font-size:24px;color:var(--ink);font-weight:600}
+.pill{display:inline-block;font-size:13px;font-weight:700;padding:2px 9px;border-radius:999px;border:1.5px solid currentColor;white-space:nowrap}
+.k-shin{color:var(--shin)} .k-kai{color:var(--kai)} .k-futsu{color:var(--futsu)}
+.list{background:var(--surface);border:1px solid var(--line);border-radius:12px;max-height:460px;overflow-y:auto;overscroll-behavior:contain;position:relative}
+.list.full{max-height:none;overflow:visible}
+.item{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;padding:12px 14px;border-top:1px solid var(--line);align-items:baseline}
+.item:first-child{border-top:0}
+.item .dep{font-size:24px;font-weight:600}
+.item .arrv{font-size:20px;font-weight:600;text-align:right}
+.item .arrv small{display:block;font-family:var(--body);font-size:11px;font-weight:400;color:var(--muted)}
+.item .how{grid-column:1 / -1;font-size:14px;color:var(--muted)}
+.item.dim .dep,.item.dim .arrv{color:var(--muted)}
+.item.past{opacity:.45}
+.item.next{box-shadow:inset 5px 0 0 var(--accent);background:var(--accent-soft)}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:4px;padding:1px 6px;margin-left:6px}
+.tag.gone{background:transparent;color:var(--muted);border:1px solid var(--line)}
+.tag.best{background:var(--accent-soft);color:var(--accent)}
+.tag.slow{background:var(--warn-soft);color:var(--warn)}
+.tight{color:var(--warn);font-weight:700}
+.last{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.last .line{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.last .line .t{font-size:24px;font-weight:600}
+.last .line .left{margin-left:auto;font-size:14px;color:var(--muted)}
+.last .gone{color:var(--bad);font-weight:700}
+.lasthow{font-size:14px;color:var(--muted)}
+.static{display:flex;flex-direction:column;gap:20px}
+.static h2{font-size:17px;color:var(--ink);letter-spacing:0;padding-top:8px}
+.static .sub{font-size:14px;font-weight:700;color:var(--muted);margin:12px 0 8px}
+.notes{font-size:13px;color:var(--muted);margin:0;padding-left:18px}
+</style>
+</head>
+<body>
+<main>
+  <h1>大阪からの帰り電車</h1>
+
+  <section class="controls js-only" aria-label="条件">
+    <div class="seg" role="group" aria-label="行き先">
+      <button type="button" id="dest-shinnagata" aria-pressed="true">新長田まで</button>
+      <button type="button" id="dest-motomachi" aria-pressed="false">元町まで</button>
+    </div>
+    <div class="timebar">
+      <span class="now">大阪駅で<b class="num" id="clock">--:--</b></span>
+    </div>
+    <div class="banner" id="banner" hidden></div>
+  </section>
+
+  <section class="js-only" aria-labelledby="h-pick">
+    <h2 id="h-pick">いちばん早く着く</h2>
+    <div id="pick"></div>
+  </section>
+
+  <section class="js-only" aria-labelledby="h-list">
+    <h2 id="h-list">18:00からの全電車</h2>
+    <div class="list" id="list"></div>
+  </section>
+
+  <section class="js-only" aria-labelledby="h-last">
+    <h2 id="h-last">終電</h2>
+    <div class="last" id="last"></div>
+  </section>
+
+  <div class="static nojs-only">
+    <div class="banner">このアプリでは、いまの時刻に合わせた表示ができません。18:00からの全電車を、出る順に並べています。</div>
+    <nav class="seg" aria-label="行き先">
+      <a href="#s-shinnagata">新長田まで</a>
+      <a href="#s-motomachi">元町まで</a>
+    </nav>
+<section id="s-shinnagata">
+<h2>新長田まで</h2>
+<div class="sub">終電</div>
+<div class="last"><div><div class="line"><span>最後の電車</span><span class="t num">0:04</span><span class="pill k-futsu">普通</span></div><div class="how lasthow">乗り換えなし。新長田 0:51着</div></div><div><div class="line"><span>最後の新快速</span><span class="t num">0:00</span><span class="pill k-shin">新快速</span></div><div class="how lasthow">三ノ宮で普通に乗り換え（0:22着→0:29発、待ち7分）。神戸でも同じ電車。新長田 0:38着</div></div></div>
+<div class="sub">18:00からの全電車（70本）</div>
+<div class="list full">
+<div class="item"><span class="dep num">18:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">18:37<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（18:22着→18:27発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">18:07</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">18:42<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（18:29着→18:33発、待ち4分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">18:07</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">18:52<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（18:24着→18:25発、<span class="tight">待ち1分</span>）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">18:08</span><span><span class="pill k-futsu">普通</span><span class="tag slow">18:15発に抜かれる</span></span><span class="arrv num">18:57<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">18:15</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">18:52<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（18:37着→18:42発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">18:22</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">18:57<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（18:44着→18:48発、待ち4分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">18:22</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">19:06<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（18:39着→18:40発、<span class="tight">待ち1分</span>）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">18:23</span><span><span class="pill k-futsu">普通</span><span class="tag slow">18:30発に抜かれる</span></span><span class="arrv num">19:12<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">18:30</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">19:06<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（18:52着→18:57発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">18:37</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">19:12<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（18:59着→19:03発、待ち4分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">18:37</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">19:21<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（18:54着→18:55発、<span class="tight">待ち1分</span>）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">18:38</span><span><span class="pill k-futsu">普通</span><span class="tag slow">18:45発に抜かれる</span></span><span class="arrv num">19:27<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">18:45</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">19:21<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（19:07着→19:12発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">18:52</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">19:36<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（19:09着→19:10発、<span class="tight">待ち1分</span>）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">18:53</span><span><span class="pill k-futsu">普通</span><span class="tag slow">19:00発に抜かれる</span></span><span class="arrv num">19:42<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">19:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">19:36<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（19:22着→19:27発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">19:07</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">19:51<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（19:24着→19:25発、<span class="tight">待ち1分</span>）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">19:08</span><span><span class="pill k-futsu">普通</span><span class="tag slow">19:15発に抜かれる</span></span><span class="arrv num">19:56<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">19:15</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">19:51<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（19:37着→19:42発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">19:22</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">20:06<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（19:38着→19:40発、待ち2分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">19:23</span><span><span class="pill k-futsu">普通</span><span class="tag slow">19:30発に抜かれる</span></span><span class="arrv num">20:11<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">19:30</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">20:06<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（19:52着→19:57発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">19:37</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">20:21<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（19:53着→19:55発、待ち2分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">19:38</span><span><span class="pill k-futsu">普通</span><span class="tag slow">19:45発に抜かれる</span></span><span class="arrv num">20:26<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">19:45</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">20:21<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（20:07着→20:12発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">19:52</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">20:36<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（20:08着→20:10発、待ち2分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">19:53</span><span><span class="pill k-futsu">普通</span><span class="tag slow">20:00発に抜かれる</span></span><span class="arrv num">20:41<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">20:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">20:36<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（20:22着→20:27発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">20:07</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">20:51<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（20:23着→20:25発、待ち2分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">20:08</span><span><span class="pill k-futsu">普通</span><span class="tag slow">20:15発に抜かれる</span></span><span class="arrv num">20:56<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">20:15</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">20:51<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（20:37着→20:42発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">20:22</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">21:06<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（20:38着→20:40発、待ち2分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">20:23</span><span><span class="pill k-futsu">普通</span><span class="tag slow">20:30発に抜かれる</span></span><span class="arrv num">21:11<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">20:30</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">21:06<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（20:52着→20:57発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">20:37</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">21:21<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（20:53着→20:55発、待ち2分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">20:38</span><span><span class="pill k-futsu">普通</span><span class="tag slow">20:45発に抜かれる</span></span><span class="arrv num">21:26<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">20:45</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">21:21<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（21:07着→21:12発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">20:52</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">21:36<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（21:08着→21:10発、待ち2分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">20:53</span><span><span class="pill k-futsu">普通</span><span class="tag slow">21:00発に抜かれる</span></span><span class="arrv num">21:41<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">21:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">21:36<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（21:22着→21:27発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">21:07</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">21:51<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（21:23着→21:25発、待ち2分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">21:08</span><span><span class="pill k-futsu">普通</span><span class="tag slow">21:15発に抜かれる</span></span><span class="arrv num">21:56<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">21:15</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">21:51<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（21:37着→21:41発、待ち4分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">21:22</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">22:06<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（21:38着→21:40発、待ち2分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">21:24</span><span><span class="pill k-futsu">普通</span><span class="tag slow">21:30発に抜かれる</span></span><span class="arrv num">22:11<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">21:30</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">22:06<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（21:52着→21:56発、待ち4分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">21:37</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">22:21<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（21:53着→21:55発、待ち2分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">21:39</span><span><span class="pill k-futsu">普通</span><span class="tag slow">21:45発に抜かれる</span></span><span class="arrv num">22:36<small>新長田着</small></span><span class="how">尼崎で普通に乗り換え（21:46着→21:53発、待ち7分）。西宮・芦屋・住吉・六甲道・三ノ宮・元町・神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">21:45</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">22:21<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（22:07着→22:11発、待ち4分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">21:52</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">22:36<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（22:08着→22:11発、待ち3分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">21:54</span><span><span class="pill k-futsu">普通</span><span class="tag slow">22:00発に抜かれる</span></span><span class="arrv num">22:42<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">22:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">22:36<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（22:22着→22:27発、待ち5分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">22:10</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">22:54<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（22:26着→22:29発、待ち3分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">22:12</span><span><span class="pill k-futsu">普通</span><span class="tag slow">22:20発に抜かれる</span></span><span class="arrv num">23:02<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">22:20</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">22:54<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（22:42着→22:45発、待ち3分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">22:30</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">23:14<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（22:46着→22:49発、待ち3分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">22:32</span><span><span class="pill k-futsu">普通</span><span class="tag slow">22:40発に抜かれる</span></span><span class="arrv num">23:22<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">22:40</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">23:14<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（23:02着→23:05発、待ち3分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">22:50</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">23:34<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（23:06着→23:09発、待ち3分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">22:52</span><span><span class="pill k-futsu">普通</span><span class="tag slow">23:00発に抜かれる</span></span><span class="arrv num">23:41<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">23:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">23:34<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（23:22着→23:25発、待ち3分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">23:10</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">23:54<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（23:26着→23:29発、待ち3分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item dim"><span class="dep num">23:12</span><span><span class="pill k-futsu">普通</span><span class="tag slow">23:20発に抜かれる</span></span><span class="arrv num">0:01<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">23:20</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">23:54<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（23:42着→23:45発、待ち3分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">23:27</span><span><span class="pill k-futsu">普通</span></span><span class="arrv num">0:20<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">23:34</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">0:20<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（23:50着→23:54発、待ち4分）。住吉・六甲道・三ノ宮・元町・神戸・兵庫でも同じ電車</span></div>
+<div class="item"><span class="dep num">23:40</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">0:20<small>新長田着</small></span><span class="how">芦屋で普通に乗り換え（23:53着→23:54発、<span class="tight">待ち1分</span>）。三ノ宮・神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">23:50</span><span><span class="pill k-futsu">普通</span></span><span class="arrv num">0:38<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">0:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">0:38<small>新長田着</small></span><span class="how">三ノ宮で普通に乗り換え（0:22着→0:29発、待ち7分）。神戸でも同じ電車</span></div>
+<div class="item"><span class="dep num">0:04</span><span><span class="pill k-futsu">普通</span></span><span class="arrv num">0:51<small>新長田着</small></span><span class="how">乗り換えなし</span></div>
+</div>
+</section>
+<section id="s-motomachi">
+<h2>元町まで</h2>
+<div class="sub">終電</div>
+<div class="last"><div><div class="line"><span>最後の電車</span><span class="t num">0:04</span><span class="pill k-futsu">普通</span></div><div class="how lasthow">乗り換えなし。元町 0:43着</div></div><div><div class="line"><span>最後の新快速</span><span class="t num">0:00</span><span class="pill k-shin">新快速</span></div><div class="how lasthow">三ノ宮で普通に乗り換え（0:22着→0:29発、待ち7分）。元町 0:30着</div></div></div>
+<div class="sub">18:00からの全電車（70本）</div>
+<div class="list full">
+<div class="item"><span class="dep num">18:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">18:29<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（18:22着→18:27発、待ち5分）</span></div>
+<div class="item"><span class="dep num">18:07</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">18:34<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（18:29着→18:33発、待ち4分）</span></div>
+<div class="item"><span class="dep num">18:07</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">18:38<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">18:08</span><span><span class="pill k-futsu">普通</span><span class="tag slow">18:15発に抜かれる</span></span><span class="arrv num">18:49<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">18:15</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">18:44<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（18:37着→18:42発、待ち5分）</span></div>
+<div class="item"><span class="dep num">18:22</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">18:49<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（18:44着→18:48発、待ち4分）</span></div>
+<div class="item"><span class="dep num">18:22</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">18:53<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">18:23</span><span><span class="pill k-futsu">普通</span><span class="tag slow">18:30発に抜かれる</span></span><span class="arrv num">19:04<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">18:30</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">18:59<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（18:52着→18:57発、待ち5分）</span></div>
+<div class="item"><span class="dep num">18:37</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">19:04<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（18:59着→19:03発、待ち4分）</span></div>
+<div class="item"><span class="dep num">18:37</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">19:08<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">18:38</span><span><span class="pill k-futsu">普通</span><span class="tag slow">18:45発に抜かれる</span></span><span class="arrv num">19:19<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">18:45</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">19:14<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（19:07着→19:12発、待ち5分）</span></div>
+<div class="item"><span class="dep num">18:52</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">19:23<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">18:53</span><span><span class="pill k-futsu">普通</span><span class="tag slow">19:00発に抜かれる</span></span><span class="arrv num">19:34<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">19:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">19:29<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（19:22着→19:27発、待ち5分）</span></div>
+<div class="item"><span class="dep num">19:07</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">19:38<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">19:08</span><span><span class="pill k-futsu">普通</span><span class="tag slow">19:15発に抜かれる</span></span><span class="arrv num">19:48<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">19:15</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">19:44<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（19:37着→19:42発、待ち5分）</span></div>
+<div class="item"><span class="dep num">19:22</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">19:52<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">19:23</span><span><span class="pill k-futsu">普通</span><span class="tag slow">19:30発に抜かれる</span></span><span class="arrv num">20:03<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">19:30</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">19:58<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（19:52着→19:57発、待ち5分）</span></div>
+<div class="item"><span class="dep num">19:37</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">20:07<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">19:38</span><span><span class="pill k-futsu">普通</span><span class="tag slow">19:45発に抜かれる</span></span><span class="arrv num">20:18<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">19:45</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">20:13<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（20:07着→20:12発、待ち5分）</span></div>
+<div class="item"><span class="dep num">19:52</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">20:22<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">19:53</span><span><span class="pill k-futsu">普通</span><span class="tag slow">20:00発に抜かれる</span></span><span class="arrv num">20:33<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">20:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">20:28<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（20:22着→20:27発、待ち5分）</span></div>
+<div class="item"><span class="dep num">20:07</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">20:37<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">20:08</span><span><span class="pill k-futsu">普通</span><span class="tag slow">20:15発に抜かれる</span></span><span class="arrv num">20:48<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">20:15</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">20:43<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（20:37着→20:42発、待ち5分）</span></div>
+<div class="item"><span class="dep num">20:22</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">20:52<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">20:23</span><span><span class="pill k-futsu">普通</span><span class="tag slow">20:30発に抜かれる</span></span><span class="arrv num">21:03<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">20:30</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">20:58<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（20:52着→20:57発、待ち5分）</span></div>
+<div class="item"><span class="dep num">20:37</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">21:07<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">20:38</span><span><span class="pill k-futsu">普通</span><span class="tag slow">20:45発に抜かれる</span></span><span class="arrv num">21:18<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">20:45</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">21:13<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（21:07着→21:12発、待ち5分）</span></div>
+<div class="item"><span class="dep num">20:52</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">21:22<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">20:53</span><span><span class="pill k-futsu">普通</span><span class="tag slow">21:00発に抜かれる</span></span><span class="arrv num">21:33<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">21:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">21:28<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（21:22着→21:27発、待ち5分）</span></div>
+<div class="item"><span class="dep num">21:07</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">21:37<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">21:08</span><span><span class="pill k-futsu">普通</span><span class="tag slow">21:15発に抜かれる</span></span><span class="arrv num">21:48<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">21:15</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">21:43<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（21:37着→21:41発、待ち4分）</span></div>
+<div class="item"><span class="dep num">21:22</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">21:52<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">21:24</span><span><span class="pill k-futsu">普通</span><span class="tag slow">21:30発に抜かれる</span></span><span class="arrv num">22:03<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">21:30</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">21:58<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（21:52着→21:56発、待ち4分）</span></div>
+<div class="item"><span class="dep num">21:37</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">22:07<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">21:39</span><span><span class="pill k-futsu">普通</span><span class="tag slow">21:45発に抜かれる</span></span><span class="arrv num">22:18<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">21:45</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">22:13<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（22:07着→22:11発、待ち4分）</span></div>
+<div class="item"><span class="dep num">21:52</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">22:24<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">21:54</span><span><span class="pill k-futsu">普通</span><span class="tag slow">22:00発に抜かれる</span></span><span class="arrv num">22:34<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">22:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">22:24<small>元町着</small></span><span class="how">三ノ宮で快速に乗り換え（22:22着→22:23発、<span class="tight">待ち1分</span>）</span></div>
+<div class="item"><span class="dep num">22:10</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">22:40<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">22:12</span><span><span class="pill k-futsu">普通</span><span class="tag slow">22:20発に抜かれる</span></span><span class="arrv num">22:54<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">22:20</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">22:47<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（22:42着→22:45発、待ち3分）</span></div>
+<div class="item"><span class="dep num">22:30</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">23:00<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">22:32</span><span><span class="pill k-futsu">普通</span><span class="tag slow">22:40発に抜かれる</span></span><span class="arrv num">23:14<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">22:40</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">23:07<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（23:02着→23:05発、待ち3分）</span></div>
+<div class="item"><span class="dep num">22:50</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">23:20<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">22:52</span><span><span class="pill k-futsu">普通</span><span class="tag slow">23:00発に抜かれる</span></span><span class="arrv num">23:33<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">23:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">23:27<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（23:22着→23:25発、待ち3分）</span></div>
+<div class="item"><span class="dep num">23:10</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">23:40<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item dim"><span class="dep num">23:12</span><span><span class="pill k-futsu">普通</span><span class="tag slow">23:20発に抜かれる</span></span><span class="arrv num">23:53<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">23:20</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">23:47<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（23:42着→23:45発、待ち3分）</span></div>
+<div class="item dim"><span class="dep num">23:27</span><span><span class="pill k-futsu">普通</span><span class="tag slow">23:34発に抜かれる</span></span><span class="arrv num">0:12<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">23:34</span><span><span class="pill k-kai">快速</span></span><span class="arrv num">0:04<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">23:40</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">0:04<small>元町着</small></span><span class="how">三ノ宮で快速に乗り換え（0:02着→0:03発、<span class="tight">待ち1分</span>）</span></div>
+<div class="item"><span class="dep num">23:50</span><span><span class="pill k-futsu">普通</span></span><span class="arrv num">0:30<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+<div class="item"><span class="dep num">0:00</span><span><span class="pill k-shin">新快速</span></span><span class="arrv num">0:30<small>元町着</small></span><span class="how">三ノ宮で普通に乗り換え（0:22着→0:29発、待ち7分）</span></div>
+<div class="item"><span class="dep num">0:04</span><span><span class="pill k-futsu">普通</span></span><span class="arrv num">0:43<small>元町着</small></span><span class="how">乗り換えなし</span></div>
+</div>
+</section>
+  </div>
+
+  <ul class="notes">
+    <li>平日ダイヤ（2026年3月14日改正）。2026年11月24日(火)にJRおでかけネットで調べた時刻</li>
+    <li>大阪 18:00〜0:04発のJR神戸線下り（新快速・快速・普通）が対象。土曜・休日は時刻が違う</li>
+    <li>遅れがない前提。乗り換えは着いて1分後の電車から乗れるものとして計算（尼崎で新快速と快速・普通のあいだを乗り換えるときは3分）</li>
+    <li>着く時刻が同じなら、いちばん手前の駅で乗り換える</li>
+    <li>通信せずに開ける版</li>
+    <li id="offline-state" hidden></li>
+  </ul>
+</main>
+
+<script>
+document.documentElement.className="";
+/* Webアプリ版だけに入るコード。通信なしで開くための仕組み（sw.js）を登録し、準備ができたかをページの下に出す。
+   新しい版が入ったら、1回だけ自動で開き直して中身を入れ替える */
+(function(){
+  function say(text){
+    var el=document.getElementById("offline-state");
+    if(el){el.hidden=false;el.textContent=text;}
+  }
+  var OK="通信なしで開く準備：できています";
+  var NG="通信なしで開く準備：できていません。通信できる場所で、もう一度開いてください";
+  var UNKNOWN="通信なしで開く準備：まだ確かめられていません。通信できる場所で、もう一度開いてください";
+  if(!("serviceWorker" in navigator)||!("caches" in window)||typeof MessageChannel==="undefined"){
+    say("通信なしで開く準備：このアプリではできません");return;
+  }
+  /* このページの版。build.js が、sw.js の VERSION と同じ値に書き換える */
+  var PAGE_VERSION="dd12e2e0d4c8";
+  var RELOAD_KEY="osaka-kaeri-densha-reloaded-for";
+  var sw=navigator.serviceWorker;
+  /* reloaded=このページで開き直しをもう始めたか。answered=準備の結果をもう出したか */
+  var reloaded=false,reg=null,answered=false;
+
+  /* 版の食い違いで開き直すのは、仕組みの版1つにつき1回だけ（何度も開き直し続けないための歯止め）。
+     開き直した印を残せないときは、開き直さない */
+  function reloadOnce(swVersion){
+    if(reloaded)return;
+    try{
+      if(sessionStorage.getItem(RELOAD_KEY)===swVersion)return;
+      sessionStorage.setItem(RELOAD_KEY,swVersion);
+    }catch(err){return;}
+    reloaded=true;location.reload();
+  }
+
+  /* いま動いている仕組みそのものに「ページをしまってあるか」を聞いて、その答えを出す */
+  function check(){
+    var worker=sw.controller||(reg&&reg.active);
+    if(!worker)return;
+    var ch=new MessageChannel();
+    ch.port1.onmessage=function(e){
+      var d=e.data||{};
+      answered=true;say(d.ready?OK:NG);
+      /* 仕組みのほうが、いま出ているページより新しい版なら、開き直して入れ替える */
+      if(d.ready&&typeof d.version==="string"&&d.version!==PAGE_VERSION)reloadOnce(d.version);
+    };
+    worker.postMessage({type:"check-ready"},[ch.port2]);
+  }
+  /* しまう作業を見張る。終わったら聞きに行き、失敗して使える仕組みが1つもなければ「できていません」と出す */
+  function watch(worker){
+    if(!worker)return;
+    worker.addEventListener("statechange",function(){
+      if(worker.state==="activated")check();
+      else if(worker.state==="redundant"&&!(reg&&reg.active)){answered=true;say(NG);}
+    });
+  }
+  sw.addEventListener("controllerchange",function(){
+    /* 仕組みが入った・入れ替わった。ここでは開き直さず、版を聞く。
+       開き直すかどうかは、いつも check() の答え（版の食い違い）と reloadOnce() の歯止めで決める */
+    check();
+  });
+
+  say("通信なしで開く準備：しています…");
+  sw.register("sw.js").then(function(r){
+    reg=r;
+    watch(r.installing);
+    r.addEventListener("updatefound",function(){watch(r.installing);});
+    if(r.active)check();
+  }).catch(function(){answered=true;say(NG);});
+  /* いつまでも終わらないときは、そう分かる表示に変える。あとで終われば check() が上書きする */
+  setTimeout(function(){if(!answered)say(UNKNOWN);},20000);
+
+  /* 裏から戻ってきたら、新しい版が出ていないかを裏で見に行く（画面は待たせない） */
+  document.addEventListener("visibilitychange",function(){
+    if(!document.hidden&&reg){reg.update().catch(function(){});}
+  });
+})();
+
+/* 乗り方の計算と、1行ぶんの表示づくり。ページの中（ブラウザ）と build.js（Node）の両方から使う */
+var ORDER=["大阪","尼崎","西宮","芦屋","住吉","六甲道","三ノ宮","元町","神戸","兵庫","新長田"];
+var KCLASS={"新快速":"k-shin","快速":"k-kai","普通":"k-futsu"};
+function toMin(s){var p=s.split(":");return (+p[0])*60+(+p[1]);}
+function fmt(m){var h=Math.floor(m/60)%24,mm=m%60;return h+":"+(mm<10?"0":"")+mm;}
+function minTransfer(st,a,b){return (st==="尼崎"&&((a.kind==="新快速")!==(b.kind==="新快速")))?3:1;}
+/* 1本の電車 t に大阪から乗ったとき、目的の駅 dest にいちばん早く着く乗り方を返す。
+   t が dest に止まるなら「乗り換えなし」で返し、途中で速い電車に乗り換える手は調べない（元のページと同じ）。
+   その場合は buildPlans の beatenBy で「あとの○○発に抜かれる」と出るので、速い電車のほうは分かる */
+function planFor(t,trains,dest){
+  var di=ORDER.indexOf(dest);
+  if(t.stops[dest]) return {train:t,dep:toMin(t.stops["大阪"][1]),arr:toMin(t.stops[dest][0]),direct:true,alts:[]};
+  var best=null,cands=[];
+  ORDER.forEach(function(st,si){
+    if(si===0||si>=di||!t.stops[st])return;
+    var arrHere=toMin(t.stops[st][0]);
+    trains.forEach(function(u){
+      if(u===t||!u.stops[st]||!u.stops[dest])return;
+      var depU=toMin(u.stops[st][1]);
+      if(depU<arrHere+minTransfer(st,t,u))return;
+      cands.push({at:st,si:si,arrHere:arrHere,depThere:depU,wait:depU-arrHere,next:u,arr:toMin(u.stops[dest][0])});
+    });
+  });
+  if(!cands.length)return null;
+  cands.sort(function(a,b){return a.arr-b.arr||a.si-b.si;});
+  best=cands[0];
+  var alts=cands.filter(function(c){return c.next===best.next&&c!==best;}).map(function(c){return {at:c.at,wait:c.wait};});
+  return {train:t,dep:toMin(t.stops["大阪"][1]),arr:best.arr,direct:false,at:best.at,arrHere:best.arrHere,depThere:best.depThere,wait:best.wait,nextKind:best.next.kind,alts:alts};
+}
+/* 大阪を出る全電車の乗り方を、発車順に返す。beatenBy=あとから出て先に着く電車 */
+function buildPlans(trains,dest){
+  var plans=trains.filter(function(t){return t.stops["大阪"]&&toMin(t.stops["大阪"][1])>=18*60;})
+    .map(function(t){return planFor(t,trains,dest);}).filter(Boolean);
+  plans.sort(function(a,b){return a.dep-b.dep||a.arr-b.arr;});
+  plans.forEach(function(p){
+    p.beatenBy=null;p.tiedWith=null;
+    plans.forEach(function(q){
+      if(q.dep<=p.dep)return;
+      if(q.arr<p.arr&&(!p.beatenBy||q.arr<p.beatenBy.arr))p.beatenBy=q;
+      else if(q.arr===p.arr&&!p.tiedWith)p.tiedWith=q;
+    });
+  });
+  return plans;
+}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
+function pill(k){return '<span class="pill '+KCLASS[k]+'">'+esc(k)+'</span>';}
+function howText(p){
+  if(p.direct)return "乗り換えなし";
+  var s=esc(p.at)+"で"+esc(p.nextKind)+"に乗り換え（"+fmt(p.arrHere)+"着→"+fmt(p.depThere)+"発、";
+  s+=(p.wait<=1?'<span class="tight">待ち'+p.wait+'分</span>':"待ち"+p.wait+"分")+"）";
+  if(p.alts.length)s+="。"+p.alts.map(function(a){return esc(a.at);}).join("・")+"でも同じ電車";
+  return s;
+}
+/* 一覧の1行。cls=行に足すクラス（先頭に空白）、tag=種別の横に出す札のHTML */
+function itemHtml(p,dest,cls,tag){
+  return '<div class="item'+cls+'"><span class="dep num">'+fmt(p.dep)+'</span><span>'+pill(p.train.kind)+tag+'</span>'+
+    '<span class="arrv num">'+fmt(p.arr)+'<small>'+esc(dest)+'着</small></span><span class="how">'+howText(p)+'</span></div>';
+}
+function slowTag(p){return '<span class="tag slow">'+fmt(p.beatenBy.dep)+'発に抜かれる</span>';}
+/* 終電の1行。leftHtml=右はしに出す「あと何分」のHTML（出さないときは空） */
+function lastLineHtml(label,p,dest,leftHtml){
+  return '<div><div class="line"><span>'+esc(label)+'</span><span class="t num">'+fmt(p.dep)+'</span>'+pill(p.train.kind)+leftHtml+'</div>'+
+    '<div class="how lasthow">'+howText(p)+"。"+esc(dest)+" "+fmt(p.arr)+"着</div></div>";
+}
+function lastPlans(plans){
+  var fast=plans.filter(function(p){return p.train.kind==="新快速";});
+  return {any:plans[plans.length-1],fast:fast[fast.length-1]};
+}
+if(typeof module!=="undefined"&&module.exports){
+  module.exports={ORDER:ORDER,KCLASS:KCLASS,toMin:toMin,fmt:fmt,buildPlans:buildPlans,esc:esc,itemHtml:itemHtml,slowTag:slowTag,lastLineHtml:lastLineHtml,lastPlans:lastPlans};
+}
+
+var TRAINS=[{"id":1,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["17:50","17:53"],"西宮":["18:01","18:02"],"芦屋":["18:07","18:10"],"住吉":["18:17","18:17"],"六甲道":["18:19","18:20"],"三ノ宮":["18:26","18:27"],"元町":["18:29","18:29"],"神戸":["18:31","18:32"],"兵庫":["18:34","18:35"],"新長田":["18:37","18:37"]}},{"id":2,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["17:48","17:53"],"尼崎":["18:00","18:02"],"西宮":["18:10","18:10"],"芦屋":["18:15","18:16"],"住吉":["18:22","18:23"],"六甲道":["18:25","18:25"],"三ノ宮":["18:32","18:33"],"元町":["18:34","18:35"],"神戸":["18:36","18:37"],"兵庫":["18:40","18:40"],"新長田":["18:42","18:43"]}},{"id":3,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["17:57","18:00"],"尼崎":["18:05","18:06"],"芦屋":["18:13","18:14"],"三ノ宮":["18:22","18:24"],"神戸":["18:27","18:28"]}},{"id":4,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["18:05","18:08"],"西宮":["18:16","18:17"],"芦屋":["18:22","18:25"],"住吉":["18:32","18:32"],"六甲道":["18:34","18:35"],"三ノ宮":["18:41","18:42"],"元町":["18:44","18:44"],"神戸":["18:46","18:47"],"兵庫":["18:49","18:50"],"新長田":["18:52","18:52"]}},{"id":5,"kind":"新快速","via":"大阪","dest":"播州赤穂","stops":{"大阪":["18:07","18:07"],"尼崎":["18:12","18:13"],"芦屋":["18:20","18:21"],"三ノ宮":["18:29","18:31"],"神戸":["18:33","18:35"]}},{"id":6,"kind":"快速","via":"大阪","dest":"網干","stops":{"大阪":["18:05","18:07"],"尼崎":["18:12","18:13"],"西宮":["18:19","18:20"],"芦屋":["18:24","18:24"],"住吉":["18:28","18:28"],"六甲道":["18:31","18:31"],"三ノ宮":["18:35","18:36"],"元町":["18:38","18:38"],"神戸":["18:40","18:41"],"兵庫":["18:44","18:44"]}},{"id":7,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["18:03","18:08"],"尼崎":["18:15","18:17"],"西宮":["18:25","18:25"],"芦屋":["18:30","18:31"],"住吉":["18:37","18:38"],"六甲道":["18:40","18:40"],"三ノ宮":["18:47","18:48"],"元町":["18:49","18:50"],"神戸":["18:51","18:52"],"兵庫":["18:54","18:55"],"新長田":["18:57","18:57"]}},{"id":8,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["18:13","18:15"],"尼崎":["18:20","18:21"],"芦屋":["18:28","18:29"],"三ノ宮":["18:37","18:39"],"神戸":["18:42","18:43"]}},{"id":9,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["18:20","18:23"],"西宮":["18:31","18:32"],"芦屋":["18:37","18:40"],"住吉":["18:47","18:47"],"六甲道":["18:49","18:50"],"三ノ宮":["18:56","18:57"],"元町":["18:59","18:59"],"神戸":["19:01","19:01"],"兵庫":["19:04","19:04"],"新長田":["19:06","19:07"]}},{"id":10,"kind":"新快速","via":"大阪","dest":"網干","stops":{"大阪":["18:22","18:22"],"尼崎":["18:27","18:28"],"芦屋":["18:35","18:36"],"三ノ宮":["18:44","18:45"],"神戸":["18:48","18:49"]}},{"id":11,"kind":"快速","via":"大阪","dest":"網干","stops":{"大阪":["18:20","18:22"],"尼崎":["18:27","18:28"],"西宮":["18:34","18:35"],"芦屋":["18:39","18:39"],"住吉":["18:43","18:43"],"六甲道":["18:46","18:46"],"三ノ宮":["18:50","18:51"],"元町":["18:53","18:53"],"神戸":["18:55","18:56"],"兵庫":["18:59","18:59"]}},{"id":12,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["18:18","18:23"],"尼崎":["18:30","18:32"],"西宮":["18:40","18:40"],"芦屋":["18:45","18:46"],"住吉":["18:52","18:53"],"六甲道":["18:55","18:55"],"三ノ宮":["19:02","19:03"],"元町":["19:04","19:05"],"神戸":["19:06","19:07"],"兵庫":["19:09","19:10"],"新長田":["19:12","19:12"]}},{"id":13,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["18:28","18:30"],"尼崎":["18:35","18:36"],"芦屋":["18:43","18:44"],"三ノ宮":["18:52","18:54"],"神戸":["18:57","18:58"]}},{"id":14,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["18:35","18:38"],"西宮":["18:46","18:47"],"芦屋":["18:52","18:55"],"住吉":["19:02","19:02"],"六甲道":["19:04","19:05"],"三ノ宮":["19:11","19:12"],"元町":["19:14","19:14"],"神戸":["19:16","19:16"],"兵庫":["19:19","19:19"],"新長田":["19:21","19:22"]}},{"id":15,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["18:37","18:37"],"尼崎":["18:42","18:43"],"芦屋":["18:50","18:51"],"三ノ宮":["18:59","19:00"],"神戸":["19:03","19:04"]}},{"id":16,"kind":"快速","via":"大阪","dest":"姫路","stops":{"大阪":["18:35","18:37"],"尼崎":["18:42","18:43"],"西宮":["18:49","18:50"],"芦屋":["18:54","18:54"],"住吉":["18:58","18:58"],"六甲道":["19:01","19:01"],"三ノ宮":["19:05","19:06"],"元町":["19:08","19:08"],"神戸":["19:10","19:11"],"兵庫":["19:14","19:14"]}},{"id":17,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["18:33","18:38"],"尼崎":["18:45","18:47"],"西宮":["18:55","18:55"],"芦屋":["19:00","19:01"],"住吉":["19:07","19:08"],"六甲道":["19:10","19:10"],"三ノ宮":["19:17","19:18"],"元町":["19:19","19:20"],"神戸":["19:21","19:22"],"兵庫":["19:24","19:25"],"新長田":["19:27","19:27"]}},{"id":18,"kind":"新快速","via":"大阪","dest":"播州赤穂","stops":{"大阪":["18:43","18:45"],"尼崎":["18:50","18:51"],"芦屋":["18:58","18:59"],"三ノ宮":["19:07","19:09"],"神戸":["19:12","19:13"]}},{"id":19,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["18:50","18:53"],"西宮":["19:01","19:02"],"芦屋":["19:07","19:10"],"住吉":["19:17","19:17"],"六甲道":["19:19","19:20"],"三ノ宮":["19:26","19:27"],"元町":["19:29","19:29"],"神戸":["19:31","19:31"],"兵庫":["19:34","19:34"],"新長田":["19:36","19:37"]}},{"id":20,"kind":"快速","via":"大阪","dest":"網干","stops":{"大阪":["18:50","18:52"],"尼崎":["18:57","18:58"],"西宮":["19:04","19:05"],"芦屋":["19:09","19:09"],"住吉":["19:13","19:13"],"六甲道":["19:16","19:16"],"三ノ宮":["19:20","19:21"],"元町":["19:23","19:23"],"神戸":["19:25","19:26"],"兵庫":["19:29","19:29"]}},{"id":21,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["18:48","18:53"],"尼崎":["19:00","19:02"],"西宮":["19:10","19:10"],"芦屋":["19:15","19:16"],"住吉":["19:22","19:23"],"六甲道":["19:25","19:25"],"三ノ宮":["19:32","19:33"],"元町":["19:34","19:35"],"神戸":["19:36","19:37"],"兵庫":["19:39","19:40"],"新長田":["19:42","19:42"]}},{"id":22,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["18:57","19:00"],"尼崎":["19:05","19:06"],"芦屋":["19:13","19:14"],"三ノ宮":["19:22","19:24"],"神戸":["19:27","19:28"]}},{"id":23,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["19:05","19:08"],"西宮":["19:16","19:17"],"芦屋":["19:22","19:25"],"住吉":["19:32","19:32"],"六甲道":["19:34","19:35"],"三ノ宮":["19:41","19:42"],"元町":["19:44","19:44"],"神戸":["19:46","19:46"],"兵庫":["19:49","19:49"],"新長田":["19:51","19:52"]}},{"id":24,"kind":"快速","via":"大阪","dest":"姫路","stops":{"大阪":["19:05","19:07"],"尼崎":["19:12","19:13"],"西宮":["19:19","19:20"],"芦屋":["19:24","19:24"],"住吉":["19:28","19:28"],"六甲道":["19:31","19:31"],"三ノ宮":["19:35","19:36"],"元町":["19:38","19:38"],"神戸":["19:40","19:41"],"兵庫":["19:44","19:44"]}},{"id":25,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["19:03","19:08"],"尼崎":["19:15","19:17"],"西宮":["19:25","19:25"],"芦屋":["19:30","19:30"],"住吉":["19:36","19:37"],"六甲道":["19:39","19:40"],"三ノ宮":["19:46","19:47"],"元町":["19:48","19:49"],"神戸":["19:51","19:51"],"兵庫":["19:54","19:54"],"新長田":["19:56","19:57"]}},{"id":26,"kind":"新快速","via":"大阪","dest":"播州赤穂","stops":{"大阪":["19:13","19:15"],"尼崎":["19:20","19:21"],"芦屋":["19:28","19:29"],"三ノ宮":["19:37","19:39"],"神戸":["19:42","19:43"]}},{"id":27,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["19:20","19:23"],"西宮":["19:31","19:31"],"芦屋":["19:36","19:40"],"住吉":["19:46","19:47"],"六甲道":["19:49","19:49"],"三ノ宮":["19:56","19:57"],"元町":["19:58","19:58"],"神戸":["20:00","20:01"],"兵庫":["20:03","20:04"],"新長田":["20:06","20:06"]}},{"id":28,"kind":"快速","via":"大阪","dest":"網干","stops":{"大阪":["19:20","19:22"],"尼崎":["19:27","19:28"],"西宮":["19:34","19:34"],"芦屋":["19:38","19:38"],"住吉":["19:42","19:43"],"六甲道":["19:45","19:46"],"三ノ宮":["19:50","19:51"],"元町":["19:52","19:53"],"神戸":["19:54","19:56"],"兵庫":["19:58","19:59"]}},{"id":29,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["19:18","19:23"],"尼崎":["19:30","19:32"],"西宮":["19:40","19:40"],"芦屋":["19:45","19:45"],"住吉":["19:51","19:52"],"六甲道":["19:54","19:55"],"三ノ宮":["20:01","20:02"],"元町":["20:03","20:04"],"神戸":["20:06","20:06"],"兵庫":["20:09","20:09"],"新長田":["20:11","20:12"]}},{"id":30,"kind":"新快速","via":"大阪","dest":"網干","stops":{"大阪":["19:28","19:30"],"尼崎":["19:35","19:36"],"芦屋":["19:43","19:44"],"三ノ宮":["19:52","19:54"],"神戸":["19:56","19:57"]}},{"id":31,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["19:35","19:38"],"西宮":["19:46","19:46"],"芦屋":["19:51","19:55"],"住吉":["20:01","20:02"],"六甲道":["20:04","20:04"],"三ノ宮":["20:11","20:12"],"元町":["20:13","20:13"],"神戸":["20:15","20:16"],"兵庫":["20:18","20:19"],"新長田":["20:21","20:21"]}},{"id":32,"kind":"快速","via":"大阪","dest":"網干","stops":{"大阪":["19:35","19:37"],"尼崎":["19:42","19:43"],"西宮":["19:49","19:49"],"芦屋":["19:53","19:53"],"住吉":["19:57","19:58"],"六甲道":["20:00","20:01"],"三ノ宮":["20:05","20:06"],"元町":["20:07","20:08"],"神戸":["20:09","20:10"],"兵庫":["20:13","20:13"]}},{"id":33,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["19:33","19:38"],"尼崎":["19:45","19:47"],"西宮":["19:55","19:55"],"芦屋":["20:00","20:00"],"住吉":["20:06","20:07"],"六甲道":["20:09","20:10"],"三ノ宮":["20:16","20:17"],"元町":["20:18","20:19"],"神戸":["20:21","20:21"],"兵庫":["20:24","20:24"],"新長田":["20:26","20:27"]}},{"id":34,"kind":"新快速","via":"大阪","dest":"播州赤穂","stops":{"大阪":["19:43","19:45"],"尼崎":["19:50","19:51"],"芦屋":["19:58","19:59"],"三ノ宮":["20:07","20:08"],"神戸":["20:11","20:12"]}},{"id":35,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["19:50","19:53"],"西宮":["20:01","20:01"],"芦屋":["20:06","20:10"],"住吉":["20:16","20:17"],"六甲道":["20:19","20:19"],"三ノ宮":["20:26","20:27"],"元町":["20:28","20:28"],"神戸":["20:30","20:31"],"兵庫":["20:33","20:34"],"新長田":["20:36","20:36"]}},{"id":36,"kind":"快速","via":"大阪","dest":"網干","stops":{"大阪":["19:50","19:52"],"尼崎":["19:57","19:58"],"西宮":["20:04","20:04"],"芦屋":["20:08","20:08"],"住吉":["20:12","20:13"],"六甲道":["20:15","20:16"],"三ノ宮":["20:20","20:21"],"元町":["20:22","20:23"],"神戸":["20:24","20:25"],"兵庫":["20:28","20:28"]}},{"id":37,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["19:48","19:53"],"尼崎":["20:00","20:02"],"西宮":["20:10","20:10"],"芦屋":["20:15","20:15"],"住吉":["20:21","20:22"],"六甲道":["20:24","20:25"],"三ノ宮":["20:31","20:32"],"元町":["20:33","20:34"],"神戸":["20:36","20:36"],"兵庫":["20:39","20:39"],"新長田":["20:41","20:42"]}},{"id":38,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["19:58","20:00"],"尼崎":["20:05","20:06"],"芦屋":["20:13","20:14"],"三ノ宮":["20:22","20:23"],"神戸":["20:26","20:27"]}},{"id":39,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["20:05","20:08"],"西宮":["20:16","20:16"],"芦屋":["20:21","20:25"],"住吉":["20:31","20:32"],"六甲道":["20:34","20:34"],"三ノ宮":["20:41","20:42"],"元町":["20:43","20:43"],"神戸":["20:45","20:46"],"兵庫":["20:48","20:49"],"新長田":["20:51","20:51"]}},{"id":40,"kind":"快速","via":"大阪","dest":"網干","stops":{"大阪":["20:05","20:07"],"尼崎":["20:12","20:13"],"西宮":["20:19","20:19"],"芦屋":["20:23","20:23"],"住吉":["20:27","20:28"],"六甲道":["20:30","20:31"],"三ノ宮":["20:35","20:36"],"元町":["20:37","20:38"],"神戸":["20:39","20:40"],"兵庫":["20:43","20:43"]}},{"id":41,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["20:03","20:08"],"尼崎":["20:15","20:17"],"西宮":["20:25","20:25"],"芦屋":["20:30","20:30"],"住吉":["20:36","20:37"],"六甲道":["20:39","20:40"],"三ノ宮":["20:46","20:47"],"元町":["20:48","20:49"],"神戸":["20:51","20:51"],"兵庫":["20:54","20:54"],"新長田":["20:56","20:57"]}},{"id":42,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["20:13","20:15"],"尼崎":["20:20","20:21"],"芦屋":["20:28","20:29"],"三ノ宮":["20:37","20:38"],"神戸":["20:41","20:42"]}},{"id":43,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["20:20","20:23"],"西宮":["20:31","20:31"],"芦屋":["20:36","20:40"],"住吉":["20:46","20:47"],"六甲道":["20:49","20:49"],"三ノ宮":["20:56","20:57"],"元町":["20:58","20:58"],"神戸":["21:00","21:01"],"兵庫":["21:03","21:04"],"新長田":["21:06","21:06"]}},{"id":44,"kind":"快速","via":"大阪","dest":"姫路","stops":{"大阪":["20:20","20:22"],"尼崎":["20:27","20:28"],"西宮":["20:34","20:34"],"芦屋":["20:38","20:38"],"住吉":["20:42","20:43"],"六甲道":["20:45","20:46"],"三ノ宮":["20:50","20:51"],"元町":["20:52","20:53"],"神戸":["20:54","20:55"],"兵庫":["20:58","20:58"]}},{"id":45,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["20:18","20:23"],"尼崎":["20:30","20:32"],"西宮":["20:40","20:40"],"芦屋":["20:45","20:45"],"住吉":["20:51","20:52"],"六甲道":["20:54","20:55"],"三ノ宮":["21:01","21:02"],"元町":["21:03","21:04"],"神戸":["21:06","21:06"],"兵庫":["21:09","21:09"],"新長田":["21:11","21:12"]}},{"id":46,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["20:28","20:30"],"尼崎":["20:35","20:36"],"芦屋":["20:43","20:44"],"三ノ宮":["20:52","20:53"],"神戸":["20:56","20:57"]}},{"id":47,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["20:35","20:38"],"西宮":["20:46","20:46"],"芦屋":["20:51","20:55"],"住吉":["21:01","21:02"],"六甲道":["21:04","21:04"],"三ノ宮":["21:11","21:12"],"元町":["21:13","21:13"],"神戸":["21:15","21:16"],"兵庫":["21:18","21:19"],"新長田":["21:21","21:21"]}},{"id":48,"kind":"快速","via":"大阪","dest":"網干","stops":{"大阪":["20:35","20:37"],"尼崎":["20:42","20:43"],"西宮":["20:49","20:49"],"芦屋":["20:53","20:53"],"住吉":["20:57","20:58"],"六甲道":["21:00","21:01"],"三ノ宮":["21:05","21:06"],"元町":["21:07","21:08"],"神戸":["21:09","21:10"],"兵庫":["21:13","21:13"]}},{"id":49,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["20:33","20:38"],"尼崎":["20:45","20:47"],"西宮":["20:55","20:55"],"芦屋":["21:00","21:00"],"住吉":["21:06","21:07"],"六甲道":["21:09","21:10"],"三ノ宮":["21:16","21:17"],"元町":["21:18","21:19"],"神戸":["21:21","21:21"],"兵庫":["21:24","21:24"],"新長田":["21:26","21:27"]}},{"id":50,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["20:43","20:45"],"尼崎":["20:50","20:51"],"芦屋":["20:58","20:59"],"三ノ宮":["21:07","21:08"],"神戸":["21:11","21:12"]}},{"id":51,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["20:50","20:53"],"西宮":["21:01","21:01"],"芦屋":["21:06","21:10"],"住吉":["21:16","21:17"],"六甲道":["21:19","21:19"],"三ノ宮":["21:26","21:27"],"元町":["21:28","21:28"],"神戸":["21:30","21:31"],"兵庫":["21:33","21:34"],"新長田":["21:36","21:36"]}},{"id":52,"kind":"快速","via":"大阪","dest":"播州赤穂","stops":{"大阪":["20:50","20:52"],"尼崎":["20:57","20:58"],"西宮":["21:04","21:04"],"芦屋":["21:08","21:08"],"住吉":["21:12","21:13"],"六甲道":["21:15","21:16"],"三ノ宮":["21:20","21:21"],"元町":["21:22","21:23"],"神戸":["21:24","21:25"],"兵庫":["21:28","21:28"]}},{"id":53,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["20:48","20:53"],"尼崎":["21:00","21:01"],"西宮":["21:10","21:10"],"芦屋":["21:15","21:15"],"住吉":["21:21","21:22"],"六甲道":["21:24","21:24"],"三ノ宮":["21:30","21:31"],"元町":["21:33","21:33"],"神戸":["21:35","21:36"],"兵庫":["21:38","21:38"],"新長田":["21:41","21:41"]}},{"id":54,"kind":"新快速","via":"大阪","dest":"上郡","stops":{"大阪":["20:58","21:00"],"尼崎":["21:05","21:06"],"芦屋":["21:13","21:14"],"三ノ宮":["21:22","21:23"],"神戸":["21:26","21:27"]}},{"id":55,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["21:05","21:08"],"西宮":["21:16","21:16"],"芦屋":["21:21","21:25"],"住吉":["21:31","21:32"],"六甲道":["21:34","21:34"],"三ノ宮":["21:41","21:41"],"元町":["21:43","21:43"],"神戸":["21:45","21:46"],"兵庫":["21:48","21:48"],"新長田":["21:51","21:51"]}},{"id":56,"kind":"快速","via":"大阪","dest":"上郡","stops":{"大阪":["21:05","21:07"],"尼崎":["21:12","21:13"],"西宮":["21:19","21:19"],"芦屋":["21:23","21:23"],"住吉":["21:27","21:28"],"六甲道":["21:30","21:31"],"三ノ宮":["21:35","21:36"],"元町":["21:37","21:38"],"神戸":["21:39","21:40"],"兵庫":["21:43","21:43"]}},{"id":57,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["21:03","21:08"],"尼崎":["21:15","21:16"],"西宮":["21:25","21:25"],"芦屋":["21:30","21:30"],"住吉":["21:36","21:37"],"六甲道":["21:39","21:39"],"三ノ宮":["21:45","21:46"],"元町":["21:48","21:48"],"神戸":["21:50","21:51"],"兵庫":["21:53","21:53"],"新長田":["21:56","21:56"]}},{"id":58,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["21:13","21:15"],"尼崎":["21:20","21:21"],"芦屋":["21:28","21:29"],"三ノ宮":["21:37","21:38"],"神戸":["21:41","21:42"]}},{"id":59,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["21:20","21:23"],"西宮":["21:31","21:31"],"芦屋":["21:36","21:40"],"住吉":["21:46","21:47"],"六甲道":["21:49","21:49"],"三ノ宮":["21:56","21:56"],"元町":["21:58","21:58"],"神戸":["22:00","22:01"],"兵庫":["22:03","22:03"],"新長田":["22:06","22:06"]}},{"id":60,"kind":"快速","via":"大阪","dest":"網干","stops":{"大阪":["21:20","21:22"],"尼崎":["21:27","21:28"],"西宮":["21:34","21:34"],"芦屋":["21:38","21:38"],"住吉":["21:42","21:43"],"六甲道":["21:45","21:46"],"三ノ宮":["21:50","21:51"],"元町":["21:52","21:53"],"神戸":["21:54","21:55"],"兵庫":["21:58","21:58"]}},{"id":61,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["21:18","21:24"],"尼崎":["21:31","21:32"],"西宮":["21:40","21:41"],"芦屋":["21:45","21:46"],"住吉":["21:52","21:52"],"六甲道":["21:54","21:55"],"三ノ宮":["22:01","22:02"],"元町":["22:03","22:04"],"神戸":["22:06","22:06"],"兵庫":["22:08","22:09"],"新長田":["22:11","22:11"]}},{"id":62,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["21:27","21:30"],"尼崎":["21:35","21:36"],"芦屋":["21:43","21:44"],"三ノ宮":["21:52","21:53"],"神戸":["21:56","21:57"]}},{"id":63,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["21:35","21:38"],"西宮":["21:46","21:46"],"芦屋":["21:51","21:55"],"住吉":["22:01","22:02"],"六甲道":["22:04","22:04"],"三ノ宮":["22:11","22:11"],"元町":["22:13","22:13"],"神戸":["22:15","22:16"],"兵庫":["22:18","22:18"],"新長田":["22:21","22:21"]}},{"id":64,"kind":"快速","via":"大阪","dest":"姫路","stops":{"大阪":["21:35","21:37"],"尼崎":["21:42","21:43"],"西宮":["21:49","21:49"],"芦屋":["21:53","21:53"],"住吉":["21:57","21:58"],"六甲道":["22:00","22:01"],"三ノ宮":["22:05","22:06"],"元町":["22:07","22:08"],"神戸":["22:09","22:10"],"兵庫":["22:13","22:13"]}},{"id":65,"kind":"普通","via":"大阪","dest":"神戸","stops":{"大阪":["21:33","21:39"],"尼崎":["21:46","21:47"],"西宮":["21:55","21:56"],"芦屋":["22:00","22:01"],"住吉":["22:07","22:07"],"六甲道":["22:09","22:10"],"三ノ宮":["22:16","22:17"],"元町":["22:18","22:19"],"神戸":["22:21","22:21"]}},{"id":66,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["21:42","21:45"],"尼崎":["21:50","21:51"],"芦屋":["21:58","21:59"],"三ノ宮":["22:07","22:08"],"神戸":["22:11","22:12"]}},{"id":67,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["21:50","21:53"],"西宮":["22:01","22:01"],"芦屋":["22:06","22:11"],"住吉":["22:17","22:17"],"六甲道":["22:20","22:20"],"三ノ宮":["22:26","22:27"],"元町":["22:28","22:29"],"神戸":["22:31","22:31"],"兵庫":["22:34","22:34"],"新長田":["22:36","22:37"]}},{"id":68,"kind":"快速","via":"大阪","dest":"加古川","stops":{"大阪":["21:50","21:52"],"尼崎":["21:57","21:58"],"西宮":["22:04","22:04"],"芦屋":["22:08","22:08"],"住吉":["22:12","22:13"],"六甲道":["22:15","22:16"],"三ノ宮":["22:21","22:23"],"元町":["22:24","22:25"],"神戸":["22:27","22:28"],"兵庫":["22:30","22:31"]}},{"id":69,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["21:48","21:54"],"尼崎":["22:01","22:02"],"西宮":["22:10","22:10"],"芦屋":["22:15","22:17"],"住吉":["22:23","22:23"],"六甲道":["22:26","22:26"],"三ノ宮":["22:32","22:33"],"元町":["22:34","22:35"],"神戸":["22:37","22:37"],"兵庫":["22:40","22:40"],"新長田":["22:42","22:43"]}},{"id":70,"kind":"新快速","via":"大阪","dest":"網干","stops":{"大阪":["21:57","22:00"],"尼崎":["22:05","22:06"],"芦屋":["22:13","22:14"],"三ノ宮":["22:22","22:23"],"神戸":["22:25","22:26"]}},{"id":71,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["22:04","22:10"],"西宮":["22:18","22:18"],"芦屋":["22:23","22:29"],"住吉":["22:35","22:35"],"六甲道":["22:38","22:38"],"三ノ宮":["22:44","22:45"],"元町":["22:47","22:47"],"神戸":["22:49","22:49"],"兵庫":["22:52","22:52"],"新長田":["22:54","22:55"]}},{"id":72,"kind":"快速","via":"大阪","dest":"姫路","stops":{"大阪":["22:06","22:10"],"尼崎":["22:15","22:16"],"西宮":["22:22","22:22"],"芦屋":["22:26","22:26"],"住吉":["22:30","22:31"],"六甲道":["22:33","22:34"],"三ノ宮":["22:38","22:39"],"元町":["22:40","22:41"],"神戸":["22:43","22:43"],"兵庫":["22:46","22:46"]}},{"id":73,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["22:04","22:12"],"尼崎":["22:19","22:20"],"西宮":["22:28","22:28"],"芦屋":["22:33","22:37"],"住吉":["22:43","22:43"],"六甲道":["22:46","22:46"],"三ノ宮":["22:52","22:53"],"元町":["22:54","22:55"],"神戸":["22:57","22:57"],"兵庫":["23:00","23:00"],"新長田":["23:02","23:03"]}},{"id":74,"kind":"新快速","via":"大阪","dest":"網干","stops":{"大阪":["22:17","22:20"],"尼崎":["22:25","22:26"],"芦屋":["22:33","22:34"],"三ノ宮":["22:42","22:43"],"神戸":["22:45","22:46"]}},{"id":75,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["22:24","22:30"],"西宮":["22:38","22:38"],"芦屋":["22:43","22:49"],"住吉":["22:55","22:55"],"六甲道":["22:58","22:58"],"三ノ宮":["23:04","23:05"],"元町":["23:07","23:07"],"神戸":["23:09","23:09"],"兵庫":["23:12","23:12"],"新長田":["23:14","23:15"]}},{"id":76,"kind":"快速","via":"大阪","dest":"上郡","stops":{"大阪":["22:26","22:30"],"尼崎":["22:35","22:36"],"西宮":["22:42","22:42"],"芦屋":["22:46","22:46"],"住吉":["22:50","22:51"],"六甲道":["22:53","22:54"],"三ノ宮":["22:58","22:59"],"元町":["23:00","23:01"],"神戸":["23:03","23:03"],"兵庫":["23:06","23:06"]}},{"id":77,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["22:24","22:32"],"尼崎":["22:39","22:40"],"西宮":["22:48","22:48"],"芦屋":["22:53","22:57"],"住吉":["23:03","23:03"],"六甲道":["23:06","23:06"],"三ノ宮":["23:12","23:13"],"元町":["23:14","23:15"],"神戸":["23:17","23:17"],"兵庫":["23:20","23:20"],"新長田":["23:22","23:23"]}},{"id":78,"kind":"新快速","via":"大阪","dest":"網干","stops":{"大阪":["22:37","22:40"],"尼崎":["22:45","22:46"],"芦屋":["22:53","22:54"],"三ノ宮":["23:02","23:03"],"神戸":["23:05","23:06"]}},{"id":79,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["22:44","22:50"],"西宮":["22:58","22:58"],"芦屋":["23:03","23:09"],"住吉":["23:15","23:15"],"六甲道":["23:18","23:18"],"三ノ宮":["23:24","23:25"],"元町":["23:27","23:27"],"神戸":["23:29","23:29"],"兵庫":["23:32","23:32"],"新長田":["23:34","23:35"]}},{"id":80,"kind":"快速","via":"大阪","dest":"姫路","stops":{"大阪":["22:46","22:50"],"尼崎":["22:55","22:56"],"西宮":["23:02","23:02"],"芦屋":["23:06","23:06"],"住吉":["23:10","23:11"],"六甲道":["23:13","23:14"],"三ノ宮":["23:18","23:19"],"元町":["23:20","23:21"],"神戸":["23:23","23:23"],"兵庫":["23:26","23:26"]}},{"id":81,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["22:44","22:52"],"尼崎":["22:59","23:00"],"西宮":["23:08","23:08"],"芦屋":["23:13","23:16"],"住吉":["23:22","23:22"],"六甲道":["23:24","23:25"],"三ノ宮":["23:31","23:32"],"元町":["23:33","23:34"],"神戸":["23:36","23:36"],"兵庫":["23:38","23:39"],"新長田":["23:41","23:41"]}},{"id":82,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["22:57","23:00"],"尼崎":["23:05","23:06"],"芦屋":["23:13","23:14"],"三ノ宮":["23:22","23:23"],"神戸":["23:25","23:26"]}},{"id":83,"kind":"普通","via":"東西線","dest":"西明石","stops":{"尼崎":["23:04","23:10"],"西宮":["23:18","23:18"],"芦屋":["23:23","23:29"],"住吉":["23:35","23:35"],"六甲道":["23:38","23:38"],"三ノ宮":["23:44","23:45"],"元町":["23:47","23:47"],"神戸":["23:49","23:49"],"兵庫":["23:52","23:52"],"新長田":["23:54","23:55"]}},{"id":84,"kind":"快速","via":"大阪","dest":"姫路","stops":{"大阪":["23:06","23:10"],"尼崎":["23:15","23:16"],"西宮":["23:22","23:22"],"芦屋":["23:26","23:26"],"住吉":["23:30","23:31"],"六甲道":["23:33","23:34"],"三ノ宮":["23:38","23:39"],"元町":["23:40","23:41"],"神戸":["23:43","23:43"],"兵庫":["23:46","23:46"]}},{"id":85,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["23:04","23:12"],"尼崎":["23:19","23:20"],"西宮":["23:28","23:28"],"芦屋":["23:33","23:36"],"住吉":["23:42","23:42"],"六甲道":["23:44","23:45"],"三ノ宮":["23:51","23:52"],"元町":["23:53","23:54"],"神戸":["23:56","23:56"],"兵庫":["23:59","23:59"],"新長田":["24:01","24:02"]}},{"id":86,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["23:17","23:20"],"尼崎":["23:25","23:26"],"芦屋":["23:33","23:34"],"三ノ宮":["23:42","23:43"],"神戸":["23:45","23:46"]}},{"id":87,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["23:22","23:27"],"尼崎":["23:34","23:35"],"西宮":["23:43","23:43"],"芦屋":["23:48","23:54"],"住吉":["24:01","24:01"],"六甲道":["24:03","24:04"],"三ノ宮":["24:10","24:11"],"元町":["24:12","24:13"],"神戸":["24:14","24:15"],"兵庫":["24:17","24:18"],"新長田":["24:20","24:20"]}},{"id":88,"kind":"快速","via":"大阪","dest":"姫路","stops":{"大阪":["23:32","23:34"],"尼崎":["23:40","23:41"],"西宮":["23:46","23:47"],"芦屋":["23:50","23:51"],"住吉":["23:54","23:55"],"六甲道":["23:57","23:58"],"三ノ宮":["24:02","24:03"],"元町":["24:04","24:05"],"神戸":["24:07","24:08"],"兵庫":["24:10","24:11"]}},{"id":89,"kind":"新快速","via":"大阪","dest":"姫路","stops":{"大阪":["23:38","23:40"],"尼崎":["23:45","23:46"],"芦屋":["23:53","23:54"],"三ノ宮":["24:02","24:04"],"神戸":["24:07","24:08"]}},{"id":90,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["23:42","23:50"],"尼崎":["23:57","23:58"],"西宮":["24:06","24:06"],"芦屋":["24:11","24:11"],"住吉":["24:17","24:18"],"六甲道":["24:20","24:20"],"三ノ宮":["24:27","24:29"],"元町":["24:30","24:30"],"神戸":["24:32","24:33"],"兵庫":["24:35","24:36"],"新長田":["24:38","24:38"]}},{"id":91,"kind":"新快速","via":"大阪","dest":"西明石","stops":{"大阪":["23:58","24:00"],"尼崎":["24:06","24:07"],"芦屋":["24:14","24:15"],"三ノ宮":["24:22","24:24"],"神戸":["24:27","24:28"]}},{"id":92,"kind":"普通","via":"大阪","dest":"西明石","stops":{"大阪":["23:56","24:04"],"尼崎":["24:11","24:12"],"西宮":["24:20","24:20"],"芦屋":["24:25","24:25"],"住吉":["24:31","24:32"],"六甲道":["24:34","24:34"],"三ノ宮":["24:41","24:42"],"元町":["24:43","24:43"],"神戸":["24:45","24:46"],"兵庫":["24:48","24:49"],"新長田":["24:51","24:51"]}}];
+var state={dest:"新長田",now:0,plans:{},trains:TRAINS};
+function $(id){return document.getElementById(id);}
+function deviceNow(){var d=new Date();var m=d.getHours()*60+d.getMinutes();return m<4*60?m+1440:m;}
+function leftText(mins){
+  if(mins<0)return "";
+  if(mins===0)return "まもなく発車";
+  if(mins<60)return "あと"+mins+"分";
+  return "あと"+Math.floor(mins/60)+"時間"+(mins%60)+"分";
+}
+function render(jump){
+  state.now=deviceNow();
+  var now=state.now,dest=state.dest;
+  $("clock").textContent=fmt(now);
+  $("dest-shinnagata").setAttribute("aria-pressed",dest==="新長田"?"true":"false");
+  $("dest-motomachi").setAttribute("aria-pressed",dest==="元町"?"true":"false");
+  var plans=state.plans[dest]||(state.plans[dest]=buildPlans(state.trains,dest));
+  var day=new Date().getDay(),msgs=[];
+  var weekendNight=(day===6&&now<1440)||(day===0)||(day===1&&now>=1440);
+  if(weekendNight)msgs.push("今日は土曜・日曜です。この時刻は平日ダイヤなので、合わないことがあります。");
+  if(now<18*60)msgs.push("18:00より前の電車は入っていません。");
+  $("banner").hidden=!msgs.length;$("banner").textContent=msgs.join(" ");
+  var up=plans.filter(function(p){return p.dep>=now;});
+  var top=null;
+  if(!up.length){
+    $("pick").innerHTML='<div class="pick"><div class="how">今日の電車は終わりました。</div></div>';
+  }else{
+    var bestArr=Math.min.apply(null,up.map(function(p){return p.arr;}));
+    top=up.filter(function(p){return p.arr===bestArr;})[0];
+    $("pick").innerHTML='<div class="pick"><div class="row1"><span class="dep num">'+fmt(top.dep)+'</span>'+pill(top.train.kind)+
+      '<span class="in">'+leftText(top.dep-now)+'</span></div><div class="how">'+howText(top)+'</div>'+
+      '<div class="arr">'+esc(dest)+'に <b class="num">'+fmt(top.arr)+'</b> 着</div></div>';
+  }
+  var box=$("list"),keep=box.scrollTop;
+  box.innerHTML=plans.map(function(p){
+    var tag="",cls="";
+    if(p.dep<now){cls=" past";tag='<span class="tag gone">発車済み</span>';}
+    else{
+      if(p===up[0])cls=" next";
+      if(p===top)tag='<span class="tag best">最速</span>';
+      else if(p.beatenBy){tag=slowTag(p);cls+=" dim";}
+    }
+    return itemHtml(p,dest,cls,tag);
+  }).join("");
+  if(jump){var nx=box.querySelector(".item.next");box.scrollTop=nx?nx.offsetTop:box.scrollHeight;}
+  else box.scrollTop=keep;
+  var lp=lastPlans(plans);
+  function line(label,p){
+    var left=p.dep-now;
+    return lastLineHtml(label,p,dest,'<span class="left'+(left<0?' gone':'')+'">'+(left<0?"もう出ました":leftText(left))+'</span>');
+  }
+  $("last").innerHTML=line("最後の電車",lp.any)+line("最後の新快速",lp.fast);
+}
+$("dest-shinnagata").addEventListener("click",function(){state.dest="新長田";render(true);});
+$("dest-motomachi").addEventListener("click",function(){state.dest="元町";render(true);});
+setInterval(function(){render();},20000);
+/* 裏に回っていたアプリを開き直したら、すぐいまの時刻で出し直す */
+document.addEventListener("visibilitychange",function(){if(!document.hidden)render(true);});
+render(true);
+</script>
+</body>
+</html>
