@@ -5,7 +5,7 @@
    新しい版は、しまい終わってから有効になり、開いているページ（web-boot.js）が1回だけ開き直して入れ替える */
 /* しまい場所の名前に、このアプリの置き場所（スコープ）を入れる。同じサイトの別の場所に置いた分とは混ざらない */
 var PREFIX="osaka-kaeri-densha|"+encodeURIComponent(self.registration.scope)+"|";
-var VERSION="dd12e2e0d4c8";
+var VERSION="e72c7ccf6d07";
 var CACHE=PREFIX+VERSION;
 var FILES=["./","./index.html","./manifest.webmanifest"];
 /* FILES のうち、ページそのもの。中に STAMP（ページに埋めた版の書き方）が入っているはず */

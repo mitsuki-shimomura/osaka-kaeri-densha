@@ -1,10 +1,13 @@
 {
-  "name": "大阪からの帰り電車",
-  "short_name": "帰り電車",
+  "name": "大阪から帰ろう",
+  "short_name": "大阪から帰ろう",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f3f5f8",
-  "theme_color": "#0b6bb5"
+  "theme_color": "#0b6bb5",
+  "icons": [
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
 }
