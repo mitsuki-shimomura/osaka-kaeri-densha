@@ -74,6 +74,10 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-off
 .item.next{box-shadow:inset 5px 0 0 var(--accent);background:var(--accent-soft)}
 /* あとの電車に抜かれる電車は、候補から外れたと分かるようにグレーの背景にする（次に出る電車でも、背景はグレーが勝つ） */
 .item.dim{background:var(--dim-bg)}
+/* 「○○でも同じ電車に乗り換えられる」の補足。小さい字で1行に収め、入りきらないぶんは … で切る */
+.alts{display:block;font-size:11px;font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 終電の欄の「元町 0:12着」。上の行がふつうの文でも .alts（ブロック）でも、空行なしで次の行に出す */
+.lastarr{display:block}
 .pf{font-size:13px;font-weight:700;color:var(--ink);margin-left:8px;white-space:nowrap}
 .tag{display:inline-block;font-size:12px;font-weight:700;border-radius:4px;padding:1px 6px;margin-left:6px}
 .tag.gone{background:transparent;color:var(--muted);border:1px solid var(--line)}
@@ -156,7 +160,7 @@ document.documentElement.className="";
     say("通信なしで開く準備：このアプリではできません");return;
   }
   /* このページの版。build.js が、sw.js の VERSION と同じ値に書き換える */
-  var PAGE_VERSION="e60563bed145";
+  var PAGE_VERSION="5c47b7064a22";
   var RELOAD_KEY="osaka-kaeri-densha-reloaded-for";
   var sw=navigator.serviceWorker;
   /* reloaded=このページで開き直しをもう始めたか。answered=準備の結果をもう出したか */
@@ -269,7 +273,12 @@ function howText(p){
      待ちの分数は書かない。待ちが1分以下のときだけ、時刻の行を目立つ色にする */
   var times="（"+fmt(p.arrHere)+"着→"+fmt(p.depThere)+"発）";
   var s=esc(p.at)+"で"+esc(p.nextKind)+"に乗り換え<br>"+(p.wait<=1?'<span class="tight">'+times+'</span>':times);
-  if(p.alts.length)s+="<br>"+p.alts.map(function(a){return esc(a.at);}).join("・")+"でも同じ電車";
+  /* 3行目は補足（その駅で乗り換えても、乗り換え先は同じ電車）。小さい字で1行に収める（見た目は .alts） */
+  /* 駅が3つまでなら名前をならべ、4つ以上なら「住吉〜兵庫の停車駅」とまとめる（alts は大阪に近い順） */
+  if(p.alts.length){
+    var names=p.alts.length<=3?p.alts.map(function(a){return esc(a.at);}).join("・"):esc(p.alts[0].at)+"〜"+esc(p.alts[p.alts.length-1].at)+"の停車駅";
+    s+='<span class="alts">'+names+"でも同じ電車に乗り換えられる</span>";
+  }
   return s;
 }
 /* 大阪駅で乗るのりば（例: 4番のりば）。分からない電車は何も出さない */
@@ -283,7 +292,7 @@ function slowTag(p){return '<span class="tag slow">'+fmt(p.beatenBy.dep)+'発に
 /* 終電の1行。leftHtml=右はしに出す「あと何分」のHTML（出さないときは空） */
 function lastLineHtml(label,p,dest,leftHtml){
   return '<div><div class="line"><span>'+esc(label)+'</span><span class="t num">'+fmt(p.dep)+'</span>'+pill(p.train.kind)+pfHtml(p.train)+leftHtml+'</div>'+
-    '<div class="how lasthow">'+howText(p)+"<br>"+esc(dest)+" "+fmt(p.arr)+"着</div></div>";
+    '<div class="how lasthow">'+howText(p)+'<span class="lastarr">'+esc(dest)+" "+fmt(p.arr)+"着</span></div></div>";
 }
 function lastPlans(plans){
   var fast=plans.filter(function(p){return p.train.kind==="新快速";});
